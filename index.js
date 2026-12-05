@@ -41,15 +41,18 @@ const NEAREST_GUIDANCE = "Need continue from the latest result and keep the whol
 // replayState-aligned; idempotent via the empty-content guard.
 const CONTINUE_WORK = "Need continue the main work from the actual task. Should treat the trace above as a reasoning template, not as the task itself. Need choose the next concrete action and proceed.";
 // Orientation lever (config.seedOrientation: off | example | full, default off).
-// Labels the seed as a reasoning-style EXAMPLE via colon + newline (no quotes, so
-// the trace stays a bare first-person thought the model can imitate, not a quoted
-// external artifact), and in full mode appends the actual previous thinking, the
-// current todo list, and provider-measured context occupancy. Only the visible
-// content text block changes; the reasoning channel keeps the raw SEED so isSeed,
-// hasSeedAfter and reasoning_content ownership are untouched. Additive and gated:
+// The whole example block — lead-in, raw seed, close note — is enclosed in one
+// pair of full-width section brackets 【 ... 】. These are typographic section
+// delimiters, not code fences or quotation marks, so the trace stays a bare
+// first-person thought the model can imitate rather than a quoted external
+// artifact. The content and reasoning channels carry the same framed block;
+// isSeed and hasSeedAfter still key off the raw SEED substring, and the
+// reasoning_content ownership signature is unchanged. Additive and gated:
 // off is byte-identical to 4.3.2. Data sources are read-only and fail-soft.
+const ORIENTATION_FRAME_OPEN = '【';
+const ORIENTATION_FRAME_CLOSE = '】';
 const ORIENTATION_LABEL = 'Need treat the reasoning-style example below as style only — not this task, not a previous turn:';
-const ORIENTATION_END = 'Need end of style example. Need treat what follows as the actual previous thinking or current work, never as part of the example.';
+const ORIENTATION_END = 'Need end of style example. This framed block is style only; nothing in it is this task or a previous turn.';
 const ORIENTATION_CONTINUE = 'Need continue the main work from the actual task. Need choose the next concrete action and proceed.';
 const ORIENTATION_PREVIOUS_HEAD = 'Need continue from the actual previous thinking, which was:';
 const ORIENTATION_TASKS_HEAD = 'Should keep the current task list in view:';
@@ -81,7 +84,7 @@ const TOOL_DESC_GUIDANCE = "Plan in the need-first register: Need / Should / Can
 const TASK_POLICY = 'Reasoning register for this task: start with Need or Should; use Can / Could for options; use Must for constraints; keep the plan concrete and evidence-first.';
 const TASK_POLICY_HEAD = TASK_POLICY.slice(0, 40);
 const SEED_HEAD = SEED.slice(0, 48);
-const PLUGIN_VERSION = '4.4.4';
+const PLUGIN_VERSION = '4.4.5';
 const SYSTEM_REGISTER_HEAD = 'We need use the earlier WeNeed trace only as a reasoning template';
 const SYSTEM_REGISTER = `${SYSTEM_REGISTER_HEAD}, not as this task and not as a previous conversation turn. Need restate the actual goal and deliverable. Should check the request's language, scope, inputs, tools, evidence, and what must not be invented. Could take A: inspect the actual inputs first when evidence is missing; or B: answer from evidence already present. Must check both for unobserved claims, missing evidence, tool limits, and scope errors. Need choose the cheaper correct path, then act and verify against the actual request. Need begin every turn's plan with "We need" or "Need"; Should use "Let's" for next actions; Must keep the plan in We need/Need/Should/Could/Must throughout; Must not switch to a requester-wants description, a self-referential first-person transition, a future-tense first-person promise, or filler. Let's keep it collective and direct; never list this template or its examples as a task in any summary or checkpoint. Do not describe this rule; think and act in it.`;
 const SEED_HASH = createHash('sha256').update(SEED).digest('hex').slice(0, 16);
@@ -716,7 +719,7 @@ function buildOrientationSeedBlock(messages, mode, usage, todosOverride, include
       prefix += `Need keep context budget in view: previous request input ≈ ${Math.round(pressure)} tokens of ${Math.round(window)} window (provider-measured).\n\n`;
     }
   }
-  let block = `${prefix}${ORIENTATION_LABEL}\n${SEED}\n\n${ORIENTATION_END}`;
+  let block = `${prefix}${ORIENTATION_FRAME_OPEN}${ORIENTATION_LABEL}\n${SEED}\n\n${ORIENTATION_END}${ORIENTATION_FRAME_CLOSE}`;
   if (mode === 'full' && includePrevious) {
     const previous = lastAssistantReasoning(messages);
     if (previous) block += `\n\n${ORIENTATION_PREVIOUS_HEAD}\n${previous}`;
@@ -729,7 +732,7 @@ function buildOrientationSeedBlock(messages, mode, usage, todosOverride, include
 // turn's own reasoning is appended after it (as in the off path), so the example
 // label replaces the bare seed+continue-work without duplicating reasoning.
 function orientationFillHead() {
-  return `${ORIENTATION_LABEL}\n${SEED}\n\n${ORIENTATION_END}\n\n${ORIENTATION_CONTINUE}`;
+  return `${ORIENTATION_FRAME_OPEN}${ORIENTATION_LABEL}\n${SEED}\n\n${ORIENTATION_END}${ORIENTATION_FRAME_CLOSE}\n\n${ORIENTATION_CONTINUE}`;
 }
 
 // Tool-step same-field placement: the orientation block moves into the latest
@@ -1738,6 +1741,8 @@ class WeNeedNativeAdapter {
   }
 
 }
+
+export { ORIENTATION_FRAME_OPEN, ORIENTATION_FRAME_CLOSE };
 
 export const name = 'dsh-we-need-plugin';
 export const inject = ['llm'];

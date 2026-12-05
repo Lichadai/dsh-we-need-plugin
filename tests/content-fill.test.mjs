@@ -3,7 +3,7 @@ import {
   fillAssistantContent, CONTINUE_WORK, SEED,
   COMPACTION_REGISTER, COMPACTION_REGISTER_HEAD,
   wireMessage, reasoningTextOf,
-  ORIENTATION_LABEL, ORIENTATION_END,
+  ORIENTATION_FRAME_OPEN, ORIENTATION_FRAME_CLOSE, ORIENTATION_LABEL, ORIENTATION_END,
 } from '../index.js';
 
 const textOf = (m) => Array.isArray(m.content)
@@ -175,8 +175,9 @@ const toolResult = (id, t) => ({ role: 'tool', toolCallId: id, content: t });
   const out = fillAssistantContent(msgs, 'seed-continue-reasoning', 3, { mode: 'full', scope: 'task' });
   assert.equal(textOf(out[1]), '', 'prior-task history must stay empty (byte-stable prefix)');
   const current = textOf(out[4]);
-  assert.ok(current.startsWith(`${ORIENTATION_LABEL}\n${SEED}`), 'current latest still leads with label+seed');
+  assert.ok(current.startsWith(`${ORIENTATION_FRAME_OPEN}${ORIENTATION_LABEL}\n${SEED}`), 'current latest still leads with frame+label+seed');
   assert.ok(current.includes(ORIENTATION_END), 'current latest carries the example end boundary');
+  assert.ok(current.indexOf(ORIENTATION_FRAME_CLOSE) > current.indexOf(ORIENTATION_END), 'current latest closes the example frame');
   assert.ok(current.includes('Need current latest.'), 'current latest keeps its own reasoning');
 }
 

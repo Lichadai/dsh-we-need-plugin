@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import {
   injectSeed, fillAssistantContent, hasSeedAfter, reasoningTextOf, wireMessage,
   SEED, buildOrientationSeedBlock, orientationFillHead, lastTodos, lastAssistantReasoning,
-  orientationMode, ORIENTATION_LABEL, ORIENTATION_END, ORIENTATION_CONTINUE, ORIENTATION_PREVIOUS_HEAD, ORIENTATION_TASKS_HEAD,
+  orientationMode, ORIENTATION_FRAME_OPEN, ORIENTATION_FRAME_CLOSE,
+  ORIENTATION_LABEL, ORIENTATION_END, ORIENTATION_CONTINUE, ORIENTATION_PREVIOUS_HEAD, ORIENTATION_TASKS_HEAD,
 } from '../index.js';
 
 const OPTIONS = { provider: 'opendesign', model: 'deepseek-v4.1-flash', maxTokens: 300000 };
@@ -59,16 +60,20 @@ assert.equal(orientationMode('bogus'), 'off');
   assert.equal(textOf(seedOf(b.messages)), SEED, 'off seed content is the bare seed');
 }
 
-// 3. example mode: label + colon + newline + raw seed + continue, no quotes, no data sections
+// 3. example mode: one 【...】 frame around lead-in + raw seed + close note; continue outside
 {
   const out = injectSeed([user('Need do work.')], OPTIONS, MODEL, undefined, false, 'we-need', false, flags('example'));
   const seed = seedOf(out.messages);
   const text = textOf(seed);
-  assert.ok(text.startsWith(`${ORIENTATION_LABEL}\n${SEED}`), 'example leads with label colon newline then raw seed');
+  assert.ok(text.startsWith(`${ORIENTATION_FRAME_OPEN}${ORIENTATION_LABEL}\n${SEED}`), 'example leads with frame, label, newline, then raw seed');
   assert.ok(text.includes(ORIENTATION_END), 'example closes with an explicit end boundary');
   assert.ok(text.indexOf(ORIENTATION_END) > text.indexOf(SEED), 'end boundary follows the raw seed');
-  assert.ok(text.includes(ORIENTATION_CONTINUE), 'example carries continue line');
-  assert.equal(text.includes(`"${SEED}"`), false, 'seed must NOT be wrapped in quotes');
+  assert.ok(text.indexOf(ORIENTATION_FRAME_CLOSE) > text.indexOf(ORIENTATION_END), 'frame closes after the end note');
+  assert.ok(text.indexOf(ORIENTATION_CONTINUE) > text.indexOf(ORIENTATION_FRAME_CLOSE), 'continue stays outside the frame');
+  assert.equal(text.split(ORIENTATION_FRAME_OPEN).length - 1, 1, 'exactly one frame opener');
+  assert.equal(text.split(ORIENTATION_FRAME_CLOSE).length - 1, 1, 'exactly one frame closer');
+  assert.equal(text.includes(`"${SEED}"`), false, 'seed must NOT be wrapped in ASCII quotes');
+  assert.equal(text.includes('```'), false, 'seed must NOT be wrapped in a code fence');
   assert.equal(text.includes(ORIENTATION_PREVIOUS_HEAD), false, 'example has no previous-thinking section');
   assert.equal(reasoningTextOf(seed).trim(), text, 'reasoning channel mirrors the example block');
 }
@@ -93,7 +98,8 @@ assert.equal(orientationMode('bogus'), 'off');
   assert.ok(text.indexOf('48200 tokens of 262144 window') < labelAt, 'usage must precede the seed');
   assert.ok(labelAt > 0 && seedAt > labelAt, 'labeled seed follows todo/usage');
   assert.ok(endAt > seedAt, 'end boundary follows the seed');
-  assert.ok(previousAt > endAt, 'previous thinking must follow the end boundary');
+  assert.ok(text.indexOf(ORIENTATION_FRAME_CLOSE) > endAt, 'frame closes after the end boundary');
+  assert.ok(previousAt > text.indexOf(ORIENTATION_FRAME_CLOSE), 'previous thinking must follow the frame');
   assert.ok(text.indexOf(ORIENTATION_CONTINUE) > previousAt, 'continue stays last');
 }
 
@@ -101,7 +107,7 @@ assert.equal(orientationMode('bogus'), 'off');
 {
   const out = injectSeed([user('Need first task.')], OPTIONS, MODEL, undefined, false, 'we-need', false, flags('full', undefined));
   const text = textOf(seedOf(out.messages));
-  assert.equal(text, `${ORIENTATION_LABEL}\n${SEED}\n\n${ORIENTATION_END}\n\n${ORIENTATION_CONTINUE}`, 'missing data sections are omitted, never invented');
+  assert.equal(text, `${ORIENTATION_FRAME_OPEN}${ORIENTATION_LABEL}\n${SEED}\n\n${ORIENTATION_END}${ORIENTATION_FRAME_CLOSE}\n\n${ORIENTATION_CONTINUE}`, 'missing data sections are omitted, never invented');
 }
 
 // 6. full mode partial data: previous reasoning present, todos/usage absent
@@ -129,7 +135,7 @@ assert.equal(orientationMode('bogus'), 'off');
   const msgs = [user('Need do work.'), toolTurn('Need inspect the file.'), toolResult('c1', 'ok')];
   const out = fillAssistantContent(msgs, 'seed-continue-reasoning', 0, 'full');
   const text = textOf(out[1]);
-  assert.ok(text.startsWith(`${ORIENTATION_LABEL}\n${SEED}`), 'contentFill latest turn leads with orientation label');
+  assert.ok(text.startsWith(`${ORIENTATION_FRAME_OPEN}${ORIENTATION_LABEL}\n${SEED}`), 'contentFill latest turn leads with the frame and label');
   assert.ok(text.includes(ORIENTATION_CONTINUE), 'contentFill carries continue');
   assert.ok(text.includes('Need inspect the file.'), 'contentFill keeps own reasoning appended');
   assert.equal(reasoningTextOf(out[1]).trim(), 'Need inspect the file.', 'reasoning channel unchanged');

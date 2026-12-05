@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.4.5
+
+- **seed 整框隔离**：`buildOrientationSeedBlock()` 把英文导语、raw Kimi seed、英文结束语整体收进一对全角分区符 `【 … 】`，不再拆成多段裸文本；示例外只保留真实上一步 reasoning 与 continue。目标是把 seed 里的问候/第一人称内容明确标成一个闭合的 style example，降低被误当正文或用户最新消息的概率。
+- **不引入代码/引用语义**：框符不使用 ASCII 引号、反引号、代码围栏、`~~~` 或 `<seed>` 标签；raw seed 在块中只出现一次。`orientationFillHead()` 同步使用同一框，contentFill 的 continue 与本 turn 自身 reasoning 在框外。
+- **承重件不变**：`seed.txt` 原文、`content`/`reasoning_content` 双通道同文、`normalizeReasoningChannelMessages`、`isSeed`/`hasSeedAfter`、工具步 seed 嵌入、4.4.4 的缓存前缀冻结均未改。
+- **测试**：新增 `tests/seed-frame-445.test.mjs`，断言恰好一个开框/闭框、顺序 `open < label < SEED < end < close`、seed 只出现一次且无 ASCII 引号/代码围栏/XML 标签、full 模式 previous reasoning 在框外、contentFill continue 与自身 reasoning 在框外。既有 13 个非 package 套件 + 新套件共 14 个非 package 套件全绿；`tests/package.test.mjs` 单独执行。
+
 ## 4.4.4
 
 - **开工后冻结缓存前缀**：`orderContextsBeforeAllTasks` 改为 `orderContextsBeforeFirstResponse`。每个 task 段只把“task 之后、第一条 assistant/tool 之前”的初始 context 前移到 task 前；task 开工后新注入的 `time-context`、runtime context、进度提示等全部保持宿主追加位置，不再跨过 task。修复 4.4.3 在连续工具步中把新 context 前移、导致 task 之后整段历史失效的问题。
