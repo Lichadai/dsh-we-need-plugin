@@ -84,7 +84,7 @@ const TOOL_DESC_GUIDANCE = "Plan in the need-first register: Need / Should / Can
 const TASK_POLICY = 'Reasoning register for this task: start with Need or Should; use Can / Could for options; use Must for constraints; keep the plan concrete and evidence-first.';
 const TASK_POLICY_HEAD = TASK_POLICY.slice(0, 40);
 const SEED_HEAD = SEED.slice(0, 48);
-const PLUGIN_VERSION = '4.4.5';
+const PLUGIN_VERSION = '4.4.6';
 const SYSTEM_REGISTER_HEAD = 'We need use the earlier WeNeed trace only as a reasoning template';
 const SYSTEM_REGISTER = `${SYSTEM_REGISTER_HEAD}, not as this task and not as a previous conversation turn. Need restate the actual goal and deliverable. Should check the request's language, scope, inputs, tools, evidence, and what must not be invented. Could take A: inspect the actual inputs first when evidence is missing; or B: answer from evidence already present. Must check both for unobserved claims, missing evidence, tool limits, and scope errors. Need choose the cheaper correct path, then act and verify against the actual request. Need begin every turn's plan with "We need" or "Need"; Should use "Let's" for next actions; Must keep the plan in We need/Need/Should/Could/Must throughout; Must not switch to a requester-wants description, a self-referential first-person transition, a future-tense first-person promise, or filler. Let's keep it collective and direct; never list this template or its examples as a task in any summary or checkpoint. Do not describe this rule; think and act in it.`;
 const SEED_HASH = createHash('sha256').update(SEED).digest('hex').slice(0, 16);
@@ -586,10 +586,13 @@ function normalizeReasoningChannelMessages(messages, scopeStart = 0) {
 /**
  * Qoder-style tool-step guidance on the native reasoning channel. The latest
  * tool-call assistant keeps its own plan, then receives the short anchor and,
- * when configured, the full seed before the wire is built. No content, no new
- * message, no tool pair change.
+ * when configured, the framed seed block. The block is a closed style example,
+ * not a bare seed: its label and end note keep it from being read as the task or
+ * as a new user turn. `seed` may be a prebuilt frame (see
+ * toolStepOrientationSeed); `options.orientation` tells this function whether to
+ * add the final continue line. No new message, no tool pair change.
  */
-function appendToolStepReasoning(messages, mode = 'off', anchor = TOOL_STEP_ANCHOR, seed = SEED, scopeStart = 0) {
+function appendToolStepReasoning(messages, mode = 'off', anchor = TOOL_STEP_ANCHOR, seed = SEED, scopeStart = 0, options = {}) {
   const normalized = String(mode ?? 'off').toLowerCase();
   if (!['anchor', 'anchor-seed', 'seed-anchor', 'seed'].includes(normalized)) return messages;
   const last = messages[messages.length - 1];
@@ -605,15 +608,24 @@ function appendToolStepReasoning(messages, mode = 'off', anchor = TOOL_STEP_ANCH
   if (index < 0 || index < scopeStart) return messages;
   const message = messages[index];
   let text = reasoningTextOf(message).trim();
+  const framed = orientationMode(options.orientation) !== 'off';
   const anchorHead = anchor.slice(0, 48);
-  const seedHead = seed.slice(0, 48);
   const addAnchor = () => {
     if (text.includes(anchorHead)) return;
     text = text ? `${text}\n\n${anchor}` : anchor;
   };
-  const addSeed = () => {
-    if (text.includes(seedHead)) return;
-    text = text ? `${text}\n\n${seed}` : seed;
+  const addSeed = (prepend = false) => {
+    // Key off the raw seed head, not the frame head: the same request may
+    // already carry a bare seed from an older pass, and a second copy would
+    // be exactly the duplication this function is meant to avoid.
+    if (text.includes(SEED_HEAD)) return;
+    if (prepend) text = text ? `${seed}\n\n${text}` : seed;
+    else text = text ? `${text}\n\n${seed}` : seed;
+  };
+  const addContinue = () => {
+    if (!framed || normalized === 'anchor') return;
+    if (text.includes(ORIENTATION_CONTINUE)) return;
+    text = text ? `${text}\n\n${ORIENTATION_CONTINUE}` : ORIENTATION_CONTINUE;
   };
   if (normalized === 'anchor') addAnchor();
   if (normalized === 'seed') addSeed();
@@ -622,9 +634,10 @@ function appendToolStepReasoning(messages, mode = 'off', anchor = TOOL_STEP_ANCH
     addSeed();
   }
   if (normalized === 'seed-anchor') {
-    if (!text.includes(seedHead)) text = text ? `${seed}\n\n${text}` : seed;
+    addSeed(true);
     addAnchor();
   }
+  addContinue();
   if (text === reasoningTextOf(message).trim() && reasoningChannelClean(message)) return messages;
   const next = withSingleReasoningBlock(message, text);
   if (next === message) return messages;
@@ -703,7 +716,7 @@ function lastTodos(messages) {
 // todos / no usage yet -> omitted, never invented). todosOverride is the host
 // projection's current list when available; otherwise fall back to the latest
 // todo_write call in history (covers turn/start when the projection clears).
-function buildOrientationSeedBlock(messages, mode, usage, todosOverride, includePrevious = true) {
+function buildOrientationSeedBlock(messages, mode, usage, todosOverride, includePrevious = true, includeContinue = true) {
   // Current-state material goes first, then the labeled seed, then previous
   // thinking. Seed stays before pre; only todo/usage move ahead of the seed.
   // When the block is embedded into the latest tool-call assistant, previous
@@ -724,13 +737,23 @@ function buildOrientationSeedBlock(messages, mode, usage, todosOverride, include
     const previous = lastAssistantReasoning(messages);
     if (previous) block += `\n\n${ORIENTATION_PREVIOUS_HEAD}\n${previous}`;
   }
-  block += `\n\n${ORIENTATION_CONTINUE}`;
+  if (includeContinue) block += `\n\n${ORIENTATION_CONTINUE}`;
   return block;
 }
 
-// Head used by contentFill for the latest tool turn when orientation is on; the
-// turn's own reasoning is appended after it (as in the off path), so the example
-// label replaces the bare seed+continue-work without duplicating reasoning.
+// Tool-step seed: the framed example without the trailing continue. The append
+// step owns the final continue line so it stays the last thing the model reads,
+// after its own reasoning and the anchor, rather than before them.
+function toolStepOrientationSeed(messages, mode, usage, todos) {
+  const normalized = orientationMode(mode);
+  return normalized === 'off'
+    ? SEED
+    : buildOrientationSeedBlock(messages, normalized, usage, todos, false, false);
+}
+
+// Head used by contentFill for the latest tool turn when orientation is on.
+// It carries the frame and continue; callers decide whether it goes before the
+// turn's own reasoning (legacy off path) or after it (orientation on).
 function orientationFillHead() {
   return `${ORIENTATION_FRAME_OPEN}${ORIENTATION_LABEL}\n${SEED}\n\n${ORIENTATION_END}${ORIENTATION_FRAME_CLOSE}\n\n${ORIENTATION_CONTINUE}`;
 }
@@ -793,7 +816,20 @@ function fillAssistantContent(messages, mode = 'off', scopeStart = 0, orientMode
       const head = orientation === 'off'
         ? `${SEED}\n\n${CONTINUE_WORK}`
         : (embeddedHead ?? orientationFillHead());
-      fill = reasoning ? `${head}\n\n${reasoning}` : head;
+      if (reasoning.includes(SEED_HEAD)) {
+        // The tool-step path already put the framed example and the final
+        // continue line into this message's reasoning. Mirror that exact text;
+        // prepending another head would put the raw seed at the very end of
+        // content and duplicate the example in the same turn.
+        fill = reasoning;
+      } else if (orientation === 'off') {
+        // Legacy off path: preserve the pre-4.4.5 byte order.
+        fill = reasoning ? `${head}\n\n${reasoning}` : head;
+      } else {
+        // Orientation on: keep the turn's real plan first, then the closed
+        // style example, and leave the continue line as the last instruction.
+        fill = reasoning ? `${reasoning}\n\n${head}` : head;
+      }
     } else {
       if (!reasoning) return message;
       fill = reasoning;
@@ -1543,8 +1579,9 @@ class WeNeedNativeAdapter {
 
   async *stream(options) {
     const modelConfig = this.configFor(options.provider, options.model) ?? {};
+    const orientMode = orientationMode(this.config.seedOrientation);
     const filtered = filterSkillCatalog(options.messages ?? []);
-    const { messages, reason } = injectSeed(filtered, options, modelConfig, this.config.targetRules, this.config.matchName === true, this.config.compactionRegister, this.config.toolStepReseed === true, { seedEnabled: this.config.seedInjection !== false, reorderEnabled: this.config.reorderContexts !== false, toolStepSeedPlacement: this.config.toolStepSeedPlacement, orientation: { mode: orientationMode(this.config.seedOrientation), usage: undefined } });
+    const { messages, reason } = injectSeed(filtered, options, modelConfig, this.config.targetRules, this.config.matchName === true, this.config.compactionRegister, this.config.toolStepReseed === true, { seedEnabled: this.config.seedInjection !== false, reorderEnabled: this.config.reorderContexts !== false, toolStepSeedPlacement: this.config.toolStepSeedPlacement, orientation: { mode: orientMode, usage: undefined } });
     const policyEligible = reason === 'user-task'
       || (reason === 'tool-step'
         && lastCompactionIndex(messages) < lastRealUserIndex(messages));
@@ -1558,12 +1595,18 @@ class WeNeedNativeAdapter {
       this.config.mirrorToolSteps === true,
       scopeStart,
     );
+    const postCompactionSeed = orientMode === 'off'
+      ? SEED
+      : buildOrientationSeedBlock(mirrored, orientMode, undefined, undefined, false);
     const compacted = shouldAnchorAfterCompaction(reason, mirrored)
-      ? anchorAfterCompaction(mirrored, this.config.postCompactionSeed, SEED, scopeStart)
+      ? anchorAfterCompaction(mirrored, this.config.postCompactionSeed, postCompactionSeed, scopeStart)
       : mirrored;
     const channelMessages = normalizeReasoningChannelMessages(compacted, scopeStart);
+    const toolStepSeed = reason === 'tool-step'
+      ? toolStepOrientationSeed(channelMessages, orientMode, undefined, undefined)
+      : SEED;
     const reasoned = reason === 'tool-step'
-      ? appendToolStepReasoning(channelMessages, this.config.toolStepReasoning, TOOL_STEP_ANCHOR, SEED, scopeStart)
+      ? appendToolStepReasoning(channelMessages, this.config.toolStepReasoning, TOOL_STEP_ANCHOR, toolStepSeed, scopeStart, { orientation: orientMode })
       : channelMessages;
     const anchored = reason === 'tool-step' && reasoned === compacted
       ? anchorEmptyToolPlan(reasoned, this.config.toolStepAnchor, TOOL_STEP_ANCHOR, scopeStart)
@@ -1746,7 +1789,7 @@ export { ORIENTATION_FRAME_OPEN, ORIENTATION_FRAME_CLOSE };
 
 export const name = 'dsh-we-need-plugin';
 export const inject = ['llm'];
-export { injectSeed, isCompactionRequest, isTarget, DEFAULT_TARGET_RULES, WeNeedNativeAdapter, mirrorMessages, mirrorAssistantMessage, wireMessage, stripToolCallAssistantContent, anchorEmptyToolPlan, anchorAfterCompaction, shouldAnchorAfterCompaction, hasSeedAfter, reasoningTextOf, normalizeReasoningChannelMessages, appendToolStepReasoning, appendTaskPolicy, orderContextsBeforeTask, orderContextsBeforeAllTasks, orderContextsBeforeFirstResponse, sanitizeProgramText, sanitizeProgramMessages, sanitizeToolDefinition, sanitizeToolDefinitions, TASK_POLICY, TOOL_STEP_ANCHOR, taskScopeStart, lastCompactionIndex, applyNearestGuidance, fillAssistantContent, appendTeamRegisterHint, appendToolResultSeed, appendToolDescriptionSeed, appendSystemRegister, NEAREST_GUIDANCE, CONTINUE_WORK, TEAM_REGISTER_HINT, TOOL_DESC_GUIDANCE, SYSTEM_REGISTER, SYSTEM_REGISTER_HEAD, COMPACTION_REGISTER, COMPACTION_REGISTER_HEAD, SEED, buildOrientationSeedBlock, orientationFillHead, toolStepOrientationBlock, lastTodos, lastAssistantReasoning, orientationMode, toolStepSeedPlacement, ORIENTATION_LABEL, ORIENTATION_END, ORIENTATION_CONTINUE, ORIENTATION_PREVIOUS_HEAD, ORIENTATION_TASKS_HEAD };
+export { injectSeed, isCompactionRequest, isTarget, DEFAULT_TARGET_RULES, WeNeedNativeAdapter, mirrorMessages, mirrorAssistantMessage, wireMessage, stripToolCallAssistantContent, anchorEmptyToolPlan, anchorAfterCompaction, shouldAnchorAfterCompaction, hasSeedAfter, reasoningTextOf, normalizeReasoningChannelMessages, appendToolStepReasoning, appendTaskPolicy, orderContextsBeforeTask, orderContextsBeforeAllTasks, orderContextsBeforeFirstResponse, sanitizeProgramText, sanitizeProgramMessages, sanitizeToolDefinition, sanitizeToolDefinitions, TASK_POLICY, TOOL_STEP_ANCHOR, taskScopeStart, lastCompactionIndex, applyNearestGuidance, fillAssistantContent, appendTeamRegisterHint, appendToolResultSeed, appendToolDescriptionSeed, appendSystemRegister, NEAREST_GUIDANCE, CONTINUE_WORK, TEAM_REGISTER_HINT, TOOL_DESC_GUIDANCE, SYSTEM_REGISTER, SYSTEM_REGISTER_HEAD, COMPACTION_REGISTER, COMPACTION_REGISTER_HEAD, SEED, buildOrientationSeedBlock, orientationFillHead, toolStepOrientationSeed, toolStepOrientationBlock, lastTodos, lastAssistantReasoning, orientationMode, toolStepSeedPlacement, ORIENTATION_LABEL, ORIENTATION_END, ORIENTATION_CONTINUE, ORIENTATION_PREVIOUS_HEAD, ORIENTATION_TASKS_HEAD };
 
 export function apply(ctx, config = {}) {
   if (config.debugTap === true) { try { installDebugTap(); } catch {} }
@@ -1870,14 +1913,20 @@ export function apply(ctx, config = {}) {
         scopeStart,
       );
       const mirrorChanged = mirroredMessages !== taskedMessages;
+      const postCompactionSeed = orientMode === 'off'
+        ? SEED
+        : buildOrientationSeedBlock(mirroredMessages, orientMode, orientUsage, orientTodos, false);
       const compactedMessages = shouldAnchorAfterCompaction(injected.reason, mirroredMessages)
-        ? anchorAfterCompaction(mirroredMessages, config.postCompactionSeed, SEED, scopeStart)
+        ? anchorAfterCompaction(mirroredMessages, config.postCompactionSeed, postCompactionSeed, scopeStart)
         : mirroredMessages;
       const compactChanged = compactedMessages !== mirroredMessages;
       const channelMessages = normalizeReasoningChannelMessages(compactedMessages, scopeStart);
       const reasoningChanged = channelMessages !== compactedMessages;
+      const toolStepSeed = injected.reason === 'tool-step'
+        ? toolStepOrientationSeed(channelMessages, orientMode, orientUsage, orientTodos)
+        : SEED;
       const reasonedMessages = injected.reason === 'tool-step'
-        ? appendToolStepReasoning(channelMessages, config.toolStepReasoning, TOOL_STEP_ANCHOR, SEED, scopeStart)
+        ? appendToolStepReasoning(channelMessages, config.toolStepReasoning, TOOL_STEP_ANCHOR, toolStepSeed, scopeStart, { orientation: orientMode })
         : channelMessages;
       const toolReasoningChanged = reasonedMessages !== channelMessages;
       const anchoredMessages = injected.reason === 'tool-step' && reasonedMessages === compactedMessages

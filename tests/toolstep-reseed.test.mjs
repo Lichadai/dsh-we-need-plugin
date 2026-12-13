@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   injectSeed, fillAssistantContent, appendToolStepReasoning, wireMessage, reasoningTextOf,
-  toolStepOrientationBlock, DEFAULT_TARGET_RULES, TOOL_STEP_ANCHOR,
+  toolStepOrientationSeed, DEFAULT_TARGET_RULES, TOOL_STEP_ANCHOR,
+  ORIENTATION_FRAME_OPEN, ORIENTATION_FRAME_CLOSE,
   ORIENTATION_LABEL, ORIENTATION_END, ORIENTATION_CONTINUE, ORIENTATION_TASKS_HEAD, ORIENTATION_PREVIOUS_HEAD,
 } from '../index.js';
 
@@ -66,24 +67,25 @@ const input = [system('system prompt'), user('task'), user('Current runtime cont
   assert.ok(!r.messages.some((m) => isSeedMsg(m)), 'no seed for non-target');
 }
 
+const inputWithReasoning = [
+  system('system prompt'),
+  user('task'),
+  user('Current runtime context. ws D:\\w'),
+  {
+    role: 'assistant',
+    content: [
+      { type: 'reasoning', text: 'Need inspect the files.' },
+      { type: 'tool-call', id: 'call-1', name: 'read', arguments: '{}' },
+    ],
+    source: { kind: 'model', replayState: { response: { api: 'openai-completions' }, blocks: [{ type: 'reasoning', thinkingSignature: 'reasoning_content' }, { type: 'tool-call' }] } },
+  },
+  tool(),
+];
+
 // assistant placement: no new message; the orientation block is embedded in
 // the latest tool-call assistant's existing content field. The tool pair,
 // task, and message count stay unchanged.
 {
-  const inputWithReasoning = [
-    system('system prompt'),
-    user('task'),
-    user('Current runtime context. ws D:\\w'),
-    {
-      role: 'assistant',
-      content: [
-        { type: 'reasoning', text: 'Need inspect the files.' },
-        { type: 'tool-call', id: 'call-1', name: 'read', arguments: '{}' },
-      ],
-      source: { kind: 'model', replayState: { response: { api: 'openai-completions' }, blocks: [{ type: 'reasoning', thinkingSignature: 'reasoning_content' }, { type: 'tool-call' }] } },
-    },
-    tool(),
-  ];
   const flags = { toolStepSeedPlacement: 'assistant', orientation: { mode: 'full' } };
   const r = injectSeed(inputWithReasoning, OPTIONS, MODEL, DEFAULT_TARGET_RULES, false, 'we-need', true, flags);
   assert.equal(r.reason, 'tool-step');
@@ -97,7 +99,10 @@ const input = [system('system prompt'), user('task'), user('Current runtime cont
     usage: { pressureTokens: 48200, contextWindow: 262144 },
     todos: [{ content: 'Need read a.txt', status: 'in_progress' }],
   };
-  const withReasoning = appendToolStepReasoning(r.messages, 'anchor-seed', TOOL_STEP_ANCHOR, SEED, 0);
+  const seedBlock = toolStepOrientationSeed(r.messages, 'full', orientation.usage, orientation.todos);
+  assert.ok(seedBlock.includes(ORIENTATION_FRAME_OPEN) && seedBlock.includes(SEED) && seedBlock.includes(ORIENTATION_END), 'tool-step seed is a closed framed example');
+  assert.equal(seedBlock.includes(ORIENTATION_CONTINUE), false, 'the append step owns the trailing continue line');
+  const withReasoning = appendToolStepReasoning(r.messages, 'anchor-seed', TOOL_STEP_ANCHOR, seedBlock, 0, { orientation: 'full' });
   const out = fillAssistantContent(withReasoning, 'seed-continue-reasoning', 0, orientation);
   const assistantIdx = out.findIndex((m) => m.role === 'assistant' && m.content?.some((b) => b.type === 'tool-call'));
   assert.ok(assistantIdx >= 0, 'tool-call assistant kept');
@@ -107,14 +112,23 @@ const input = [system('system prompt'), user('task'), user('Current runtime cont
     .map((b) => b.text || '')
     .join('');
   const reasoning = reasoningTextOf(out[assistantIdx]).trim();
+  assert.equal(content, reasoning, 'content mirrors the framed reasoning exactly');
+  assert.ok(content.startsWith('Need inspect the files.'), 'own reasoning stays first');
+  assert.ok(content.indexOf(TOOL_STEP_ANCHOR) > content.indexOf('Need inspect the files.'), 'anchor follows own reasoning');
+  assert.ok(content.indexOf(ORIENTATION_TASKS_HEAD) > content.indexOf(TOOL_STEP_ANCHOR), 'todo section follows anchor');
   assert.ok(content.includes(ORIENTATION_LABEL), 'orientation label moved into existing content');
   assert.ok(content.includes(SEED), 'seed moved into existing content');
-  assert.ok(content.includes(ORIENTATION_TASKS_HEAD), 'todo section moved into existing content');
-  assert.ok(content.includes(ORIENTATION_END), 'example end boundary moved into existing content');
-  assert.ok(content.includes(ORIENTATION_CONTINUE), 'continue line moved into existing content');
+  assert.equal(content.split(SEED).length - 1, 1, 'seed appears exactly once');
+  assert.equal(content.split(ORIENTATION_FRAME_OPEN).length - 1, 1, 'exactly one frame opener');
+  assert.equal(content.split(ORIENTATION_FRAME_CLOSE).length - 1, 1, 'exactly one frame closer');
+  assert.ok(content.indexOf(ORIENTATION_FRAME_OPEN) > content.indexOf(ORIENTATION_TASKS_HEAD), 'frame follows current state');
+  assert.ok(content.indexOf(ORIENTATION_LABEL) > content.indexOf(ORIENTATION_FRAME_OPEN), 'label is inside the frame');
+  assert.ok(content.indexOf(SEED) > content.indexOf(ORIENTATION_LABEL), 'seed follows the label');
+  assert.ok(content.indexOf(ORIENTATION_END) > content.indexOf(SEED), 'end note follows the seed');
+  assert.ok(content.indexOf(ORIENTATION_FRAME_CLOSE) > content.indexOf(ORIENTATION_END), 'frame closes after the end note');
+  assert.ok(content.indexOf(ORIENTATION_CONTINUE) > content.indexOf(ORIENTATION_FRAME_CLOSE), 'continue stays outside and after the frame');
+  assert.ok(content.endsWith(ORIENTATION_CONTINUE), 'continue is the last instruction');
   assert.equal(content.includes(ORIENTATION_PREVIOUS_HEAD), false, 'embedded block does not duplicate previous reasoning');
-  assert.ok(reasoning.startsWith('Need inspect the files.'), 'own reasoning remains first');
-  assert.ok(reasoning.includes(SEED), 'seed anchor remains in reasoning_content');
   assert.equal(out[assistantIdx].content.some((b) => b.type === 'tool-call'), true, 'tool_calls kept on the same assistant');
   assert.equal(out[out.length - 1].role, 'tool', 'tool result remains the last message');
   const wire = wireMessage(out[assistantIdx], false, false);
@@ -122,8 +136,25 @@ const input = [system('system prompt'), user('task'), user('Current runtime cont
   assert.equal(typeof wire.content, 'string', 'wire content is a string');
   assert.ok(wire.content.includes(ORIENTATION_LABEL), 'wire content carries the moved orientation');
   assert.equal(typeof wire.reasoning_content, 'string', 'wire reasoning_content is a string');
-  assert.ok(wire.reasoning_content.includes(SEED), 'wire reasoning_content carries seed anchor');
+  assert.equal(wire.reasoning_content, wire.content, 'both wire channels carry the same framed text');
   assert.equal(wire.tool_calls[0].id, 'call-1', 'tool call id unchanged');
+}
+
+// orientation off keeps the legacy raw seed, but contentFill must still mirror
+// the already-seeded reasoning instead of appending a second bare copy.
+{
+  const r = injectSeed(inputWithReasoning, OPTIONS, MODEL, DEFAULT_TARGET_RULES, false, 'we-need', true, {
+    toolStepSeedPlacement: 'assistant',
+    orientation: { mode: 'off' },
+  });
+  const raw = appendToolStepReasoning(r.messages, 'anchor-seed', TOOL_STEP_ANCHOR, SEED, 0);
+  const out = fillAssistantContent(raw, 'seed-continue-reasoning', 0, { mode: 'off', placement: 'assistant', scope: 'task' });
+  const idx = out.findIndex((m) => m.role === 'assistant' && m.content?.some((b) => b.type === 'tool-call'));
+  const content = out[idx].content.filter((b) => b.type === 'text').map((b) => b.text || '').join('');
+  const reasoning = reasoningTextOf(out[idx]).trim();
+  assert.equal(content, reasoning, 'off path mirrors the seeded reasoning exactly');
+  assert.equal(content.split(SEED).length - 1, 1, 'off path keeps exactly one raw seed');
+  assert.ok(content.endsWith(SEED), 'legacy off path leaves the raw seed last');
 }
 
 console.log('toolstep-reseed: all assertions passed');

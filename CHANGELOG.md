@@ -1,5 +1,23 @@
 # Changelog
 
+## 4.4.6 (2026-12-13)
+
+4.4.6 把 4.4.5 的工具步 seed 热修正式发布：工具步 seed 不再裸追加，而是与首轮共用同一个闭合示例框。除工具步 seed 形态与顺序外，不改 `seed.txt`、`targetRules`、`contentFillScope`、`toolStepSeedPlacement` 与缓存前缀逻辑。
+
+- **工具步 seed 改为整框，不再裸追加**：`appendToolStepReasoning()` 现在接收 `toolStepOrientationSeed()` 生成的闭合示例块（`【标注 + raw seed + 结束语】`），continue 由追加步骤放到最后一行，不再把 raw seed 直接拼在 `reasoning_content` 末尾。
+- **去掉同一 turn 的二次 seed**：`fillAssistantContent()` 发现该 assistant 的 reasoning 已经带 seed 时，直接把同一份文本镜像进 content，不再前置第二个定向头；修复旧输出里 content 末尾又出现一条裸 seed、且 continue 排在自身 reasoning 之前的问题。
+- **顺序固定为**：自身 reasoning → anchor → 当前 todo/上下文占用 → `【标注 + raw seed + 结束语】` → continue。空 content 的工具步回合 content 与 `reasoning_content` 同文，seed 与开框各只出现一次；已有可见正文默认保留。
+- **压缩后 seed 同样整框**：`anchorAfterCompaction()` 的调用方改为传定向块；`seedOrientation: off` 保持旧的裸 seed 字节行为。
+- **测试**：`toolstep-reseed.test.mjs`、`seed-frame-445.test.mjs`、`orientation.test.mjs`、`content-fill.test.mjs` 更新顺序断言并新增双通道同文/单 seed 断言；14 个非 package 套件全绿。
+
+## 4.4.5 hotfix (2026-12-07)
+
+- **工具步 seed 改为整框，不再裸追加**：`appendToolStepReasoning()` 现在接收 `toolStepOrientationSeed()` 生成的闭合示例块（`【标注 + raw seed + 结束语】`），continue 由追加步骤放到最后一行，不再把 raw seed 直接拼在 `reasoning_content` 末尾。
+- **去掉同一 turn 的二次 seed**：`fillAssistantContent()` 发现该 assistant 的 reasoning 已经带 seed 时，直接把同一份文本镜像进 content，不再前置第二个定向头；修复旧输出里 content 末尾又出现一条裸 seed、且 continue 排在自身 reasoning 之前的问题。
+- **顺序固定为**：自身 reasoning → anchor → 当前 todo/上下文占用 → `【标注 + raw seed + 结束语】` → continue。content 与 `reasoning_content` 同文，seed 与开框各只出现一次。
+- **压缩后 seed 同样整框**：`anchorAfterCompaction()` 的调用方改为传定向块；`seedOrientation: off` 保持旧的裸 seed 字节行为。
+- **测试**：`toolstep-reseed.test.mjs`、`seed-frame-445.test.mjs`、`orientation.test.mjs`、`content-fill.test.mjs` 更新顺序断言并新增双通道同文/单 seed 断言；14 个非 package 套件全绿。
+
 ## 4.4.5
 
 - **seed 整框隔离**：`buildOrientationSeedBlock()` 把英文导语、raw Kimi seed、英文结束语整体收进一对全角分区符 `【 … 】`，不再拆成多段裸文本；示例外只保留真实上一步 reasoning 与 continue。目标是把 seed 里的问候/第一人称内容明确标成一个闭合的 style example，降低被误当正文或用户最新消息的概率。

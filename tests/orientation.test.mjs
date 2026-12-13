@@ -130,14 +130,17 @@ assert.equal(orientationMode('bogus'), 'off');
   assert.equal(hasSeedAfter(twice.messages, 0), true, 'hasSeedAfter still detects the seed');
 }
 
-// 8. contentFill with orientation: latest tool turn gets label+seed+continue+own reasoning
+// 8. contentFill with orientation: latest tool turn keeps own reasoning first,
+// then the framed example, with continue last
 {
   const msgs = [user('Need do work.'), toolTurn('Need inspect the file.'), toolResult('c1', 'ok')];
   const out = fillAssistantContent(msgs, 'seed-continue-reasoning', 0, 'full');
   const text = textOf(out[1]);
-  assert.ok(text.startsWith(`${ORIENTATION_FRAME_OPEN}${ORIENTATION_LABEL}\n${SEED}`), 'contentFill latest turn leads with the frame and label');
-  assert.ok(text.includes(ORIENTATION_CONTINUE), 'contentFill carries continue');
-  assert.ok(text.includes('Need inspect the file.'), 'contentFill keeps own reasoning appended');
+  assert.ok(text.startsWith('Need inspect the file.'), 'contentFill latest turn keeps its own reasoning first');
+  assert.ok(text.indexOf(ORIENTATION_FRAME_OPEN) > text.indexOf('Need inspect the file.'), 'frame follows the real reasoning');
+  assert.ok(text.includes(`${ORIENTATION_FRAME_OPEN}${ORIENTATION_LABEL}\n${SEED}`), 'frame still carries the label and raw seed');
+  assert.ok(text.indexOf(ORIENTATION_CONTINUE) > text.indexOf(ORIENTATION_FRAME_CLOSE), 'continue stays after the closed frame');
+  assert.ok(text.includes('Need inspect the file.'), 'contentFill keeps own reasoning');
   assert.equal(reasoningTextOf(out[1]).trim(), 'Need inspect the file.', 'reasoning channel unchanged');
   assert.equal(out[1].source.replayState.blocks.length, out[1].content.length, 'replay blocks aligned');
   const wire = wireMessage(out[1], false, false);

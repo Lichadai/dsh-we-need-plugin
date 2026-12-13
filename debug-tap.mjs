@@ -13,7 +13,16 @@ import os from 'node:os';
 import path from 'node:path';
 
 const LOG_PATH = path.join(os.homedir(), '.dsh', 'weneed-debug.jsonl');
-const SEED_HEAD = 'We need understand the current task';
+// Read the shipped seed head instead of hardcoding it: the seed text changes
+// between releases, and a stale literal silently disables seed detection.
+const SEED_HEAD = (() => {
+  try {
+    return fs.readFileSync(new URL('./seed.txt', import.meta.url), 'utf8')
+      .replace(/^\uFEFF/, '').trim().slice(0, 48);
+  } catch {
+    return 'We need understand the current task';
+  }
+})();
 const MAX_HEAD = 160;
 
 function log(entry) {
@@ -49,9 +58,14 @@ function summarizeMessages(msgs) {
       head: content.slice(0, MAX_HEAD),
     };
     // For seed-bearing messages, record the exact channels (verify content=SEED).
-    if (seedC || seedR) {
+    // Tool-call assistant rows are always dumped in full: the tool-step frame is
+    // written into an existing assistant message, and the verifier must be able
+    // to inspect it even if seed-head detection ever drifts.
+    if (seedC || seedR || row.toolCalls > 0) {
       row.seedContentFull = seedC ? content : undefined;
       row.seedReasoningFull = seedR ? reasoning : undefined;
+      row.contentFull = content;
+      row.reasoningFull = reasoning;
     }
     return row;
   });

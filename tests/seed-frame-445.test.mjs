@@ -3,7 +3,7 @@
 // seed stays a bare first-person trace while the model gets one unambiguous block.
 import assert from 'node:assert/strict';
 import {
-  injectSeed, fillAssistantContent, reasoningTextOf,
+  injectSeed, fillAssistantContent, reasoningTextOf, anchorAfterCompaction, toolStepOrientationSeed,
   SEED, ORIENTATION_FRAME_OPEN, ORIENTATION_FRAME_CLOSE,
   ORIENTATION_LABEL, ORIENTATION_END, ORIENTATION_CONTINUE,
   ORIENTATION_PREVIOUS_HEAD,
@@ -58,7 +58,8 @@ function assertOneFrame(text) {
   assert.ok(text.indexOf(ORIENTATION_CONTINUE) > text.indexOf(ORIENTATION_PREVIOUS_HEAD), 'continue follows the real previous thinking');
 }
 
-// 3. contentFill head: frame closes before continue and before the turn's own reasoning
+// 3. contentFill head: the turn's own reasoning stays first, then the closed
+// frame, and the continue line is the last instruction outside the frame.
 {
   const msgs = [user('Need do work.'), {
     role: 'assistant',
@@ -68,9 +69,35 @@ function assertOneFrame(text) {
   const out = fillAssistantContent(msgs, 'seed-continue-reasoning', 0, { mode: 'full', placement: 'assistant', scope: 'task' });
   const text = textOf(out[1]);
   assertOneFrame(text);
+  assert.ok(text.indexOf('Need inspect the file.') < text.indexOf(ORIENTATION_FRAME_OPEN), 'the turn own reasoning leads');
   assert.ok(text.indexOf(ORIENTATION_CONTINUE) > text.indexOf(ORIENTATION_FRAME_CLOSE), 'continue is outside the frame');
-  assert.ok(text.indexOf('Need inspect the file.') > text.indexOf(ORIENTATION_CONTINUE), 'the turn own reasoning follows continue');
+  assert.ok(text.indexOf(ORIENTATION_CONTINUE) > text.indexOf('Need inspect the file.'), 'continue comes after the real reasoning');
   assert.equal(reasoningTextOf(out[1]).trim(), 'Need inspect the file.', 'reasoning channel remains the turn own reasoning');
+}
+
+// 4. post-compaction re-anchor uses the same closed frame, never a bare seed
+{
+  const assistant = {
+    role: 'assistant',
+    content: [
+      { type: 'reasoning', text: 'Need old plan.' },
+      { type: 'tool-call', id: 'c1', name: 'read', arguments: {} },
+    ],
+    source: { kind: 'model', replayState: { response: { api: 'openai-completions' }, blocks: [{ type: 'reasoning', thinkingSignature: 'reasoning_content' }, { type: 'tool-call' }] } },
+  };
+  const msgs = [
+    user('Need old task.'),
+    { role: 'user', content: [{ type: 'text', text: '<compacted-summary>checkpoint</compacted-summary>' }] },
+    assistant,
+    { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: 'ok' }] },
+  ];
+  const framed = toolStepOrientationSeed(msgs, 'full');
+  const out = anchorAfterCompaction(msgs, 'reasoning', framed);
+  assert.notEqual(out, msgs, 'post-compaction anchor must land');
+  const reasoning = reasoningTextOf(out[2]);
+  assertOneFrame(reasoning);
+  assert.ok(reasoning.includes(framed), 'inserted block is the framed seed');
+  assert.equal(reasoning.split(SEED).length - 1, 1, 'post-compaction seed appears once');
 }
 
 console.log('seed-frame-445: all assertions passed');

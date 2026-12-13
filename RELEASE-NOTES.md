@@ -1,59 +1,69 @@
-# 4.4.5 发布说明（2026-12-05）
+# 4.4.6 发布说明（2026-12-13）
 
 ## 结论
 
-4.4.5 是 4.4.4 的 seed 整框隔离版本。它只改 seed 定向块的外框组织：把英文导语、raw Kimi seed、英文结束语整体收进一对全角分区符 `【…】`，让 seed 成为一个闭合的 style example。seed 原文、`content`/`reasoning_content` 双通道、`normalizeReasoningChannelMessages`、工具步 seed 嵌入、4.4.4 的缓存前缀冻结均未改。
+4.4.6 把 4.4.5 的工具步 seed 热修正式发布：工具步 seed 不再裸追加，而是与首轮共用同一个闭合示例框。除工具步 seed 形态与顺序外，不改 `seed.txt`、`targetRules`、`contentFillScope`、`toolStepSeedPlacement` 与 4.4.4 的缓存前缀逻辑。
 
 ## 本版内容
 
-### 1. seed 整框隔离
+### 1. 工具步 seed 改为整框
 
-- `buildOrientationSeedBlock()` 的块形状改为：
-  `prefix + 【 + label + "\n" + SEED + "\n\n" + end + 】`
-- `ORIENTATION_FRAME_OPEN = '【'`，`ORIENTATION_FRAME_CLOSE = '】'`。
-- `ORIENTATION_LABEL` / `ORIENTATION_END` 使用英文标签；结束语自包含，明确 “This framed block is style only; nothing in it is this task or a previous turn.”
-- 不使用 ASCII 引号、反引号、代码围栏、`~~~` 或 `<seed>` 标签；raw seed 在块中只出现一次。
+- `appendToolStepReasoning()` 现在接收 `toolStepOrientationSeed()` 生成的闭合示例块：
+  `【 + 英文标注 + "\n" + raw seed + "\n\n" + 结束语 + 】`
+- continue 由追加步骤放到最后一行，不再把 raw seed 直接拼在 `reasoning_content` 末尾。
+- 去重键从“当前 seed 头”改为 `SEED_HEAD`（`seed.txt` 原始头部），同一请求里已有的旧裸 seed 不会让新框被跳过。
 
-### 2. 框外只留真实上下文
+### 2. 去掉同一 turn 的二次 seed
 
-- full 模式的上一轮 reasoning 在框外，位于闭框之后。
-- `continue` 在 previous reasoning 之后；contentFill 的 continue 与本 turn 自己的 reasoning 也在框外。
-- `orientationFillHead()` 同步使用同一个框，避免工具步回填出现第二种形状。
+- `fillAssistantContent()` 发现该 assistant 的 reasoning 已经带 seed 时，直接把同一份文本镜像进 content，不再前置第二个定向头。
+- 修复旧输出里 content 末尾又出现一条裸 seed、且 continue 排在自身 reasoning 之前的问题。
 
-### 3. 承重件不变
+### 3. 顺序固定
 
-- `seed.txt` 与 4.4.4 发布树字节一致（1,365 B，SHA-256 `d5ffda…`）。
-- `content` / `reasoning_content` 仍承载同一份 framed block。
-- `normalizeReasoningChannelMessages` 仍跨历史归一为 `reasoning_content`。
+```text
+自身 reasoning → anchor → 当前 todo/上下文占用 → 【标注 + raw seed + 结束语】 → continue
+```
+
+- 空 content 的工具步回合，`content` 与 `reasoning_content` 同文。
+- seed 与开框各只出现一次。
+- 已有可见正文默认保留（`stripToolCallContent: false`）。
+
+### 4. 压缩后 seed 同样整框
+
+- `anchorAfterCompaction()` 的调用方改为传定向块。
+- `seedOrientation: off` 保持旧的裸 seed 字节行为。
+
+### 5. 承重件不变
+
+- `seed.txt` 原文未改（1,365 B，SHA-256 `d5ffda…`）。
+- `normalizeReasoningChannelMessages`、`isSeed` / `hasSeedAfter`、4.4.4 的 `orderContextsBeforeFirstResponse()` 缓存前缀冻结均未改。
 - `contentFillScope: task`、`toolStepSeedPlacement: assistant`、`toolStepReasoning: anchor-seed`、`toolStepReseed: true` 不变。
-- 4.4.4 的 `orderContextsBeforeFirstResponse()` 缓存前缀冻结不变；本版没有改 context 排序。
 
-### 4. 测试与 live 证据
+### 6. 测试与 live 证据
 
-- 14 个非 package 套件全绿，包含新增 `tests/seed-frame-445.test.mjs`。
-- `tests/package.test.mjs` 通过：版本 4.4.5、README seed 原文、目标模型规则、tarball 文件清单、无 harness.js。
-- 新测试断言：恰好一个开框/闭框；顺序 `open < label < SEED < end < close`；seed 只出现一次且无 ASCII 引号/代码围栏/XML 标签；full 模式 previous reasoning 在框外；contentFill 的 continue 与自身 reasoning 在框外。
-- live A/B（2026-11-29，`opendesign` / `deepseek-v4.1-flash` / effort `max`）：B 臂首条 reasoning 明确把 seed 里的 mood greeting 归类为 style example 并忽略；A 臂没有该分类。两臂的“上一条用户消息”探针都答对。该探针没有复现历史失败，不能当作广泛统计证明。
-- 当前 live 安装版本为 4.4.5（profile 依赖指向本地 4.4.5 tgz）；本次发布只做打包与上传，不重启、不打断会话。
+- 15 个套件全绿（14 个非 package + `tests/package.test.mjs`）。
+- live A/B（2026-12-07，`mo` / `deepseek-v4.1-flash-1017` / effort `max`）：
+  - B 臂（热修）`tools/verify-weneed-toolstep-wire.mjs` exit 0，6 个 tool-step 请求行全部 PASS：`seedCopies content=1 reasoning=1`、`frames=1`、`content===reasoning=true`、`continueLast=true`。
+  - A 臂（旧 4.4.5）exit 1，9/9 FAIL：`content !== reasoning`、content 2 份 seed、reasoning 无框、continue 不在最后。
+- 取证方式：live 的 `debugTap` 未捕获 intercept 路径请求，改用插件自带 `wireDump`，再用 `tools/wireDump-to-debug.mjs` 转成 verifier 输入。
 
 ## 产物指纹
 
-- `index.js`：94,523 B，SHA-256 `c924ffdba4503bf27f94ec9712a4b4093236a29f83737f6fa5436daeca704473`
+- `index.js`：97,351 B，SHA-256 `69fca730757d53612306949c7212d94b9520a22068710fbcfd9f677ae1e5fd57`
 - `seed.txt`：1,365 B，SHA-256 `d5ffda5727b3cd02ae89c92df4dfb8527f1778d844541e9f0894197e3a6a05c7`
-- `dsh-we-need-plugin-4.4.5.tgz`：64,178 B，12 文件
-  - SHA-256：`f9385403803517115b8fa13952dc045d04319389b72f019fc4db4aaf63b7cbb6`
-  - integrity：`sha512-GK0R0wHDd2Jo7d7Co1J5Y3AEYew4d0PCGOUoek0g3rUCYiTxxix67ORrPWhRy/gv8MNDLri9jnZmMD7iL/IQVQ==`
-- 两次独立 `npm pack` 字节一致（64,178 B，同一 SHA-256）。
+- `dsh-we-need-plugin-4.4.6.tgz`：65,793 B，12 文件
+  - SHA-256：`b32fec6e2ef360e3419eb30e4eb0d5da65b7a1f143db676003282b1185fb0ead`
+  - integrity：`sha512-2KhLj6agV1Lb3…n7o9sNFoB6NxA==`（完整值见 npm 输出）
+- 两次独立 `npm pack` 字节一致（同一 SHA-256）。
 
 ## 回滚
 
-- 4.4.4 发布 tgz：`releases/local/dsh-we-need-plugin-4.4.4.tgz`
-- 4.4.4 源码：`releases/4.4.4-cache-freeze-20261128-src/`
-- live 4.4.4 备份：`backups/live-4.4.4-before-4.4.5-20261129-150645/`
-- 回滚方式：把 profile 依赖改回 4.4.4 tgz，重装并重启 DSH；本次发布不自动改 live。
+- 4.4.5 原始树备份：`backups/github-v4.4.5-original-20261213/`（40 文件，index `c924ffdb…`）
+- 4.4.5 热修树备份：`backups/github-v4.4.5-hotfix-before-4.4.6-20261213/`（40 文件，index `460fc440…`）
+- 线上 `v4.4.5` tag/Release 保留不删；本次只新增 `v4.4.6` 并整树替换 `main`。
 
 ## 已知边界
 
-- A/B 是单任务、短探针，B 的寄存器计数更高但工具步/输出也更多；不能把它当作单因果或广泛统计证明。
-- 4.4.5 只改 seed 定向块的外框，不声称改善缓存；4.4.4 的缓存命中结论仍按 4.4.4 报告。
-- 线上历史 tag/Release 不删除；本次只新增 v4.4.5 并整树替换 main。
+- live A/B 是单任务、短探针；B 的寄存器计数更高但工具步/输出也更多，不能当作单因果或广泛统计证明。
+- 本版只改工具步 seed 形态与顺序，不声称改善缓存。
+- 不同中转/提供方是否回传 reasoning 不受本插件控制；`reasoning_content` 为空属于上游行为。

@@ -1,6 +1,6 @@
 # DSH We Need Plugin
 
-> **4.4.5（当前发布）**：把 seed 定向块整体收进一对全角分区符 `【…】`，让导语、原始 seed、结束语成为一个闭合示例对象：
+> **4.4.6（当前发布）**：把 seed 定向块整体收进一对全角分区符 `【…】`，让导语、原始 seed、结束语成为一个闭合示例对象：
 >
 > 1. **整框隔离**：`ORIENTATION_FRAME_OPEN = '【'`、`ORIENTATION_FRAME_CLOSE = '】'`；框内依次是英文标签、raw Kimi seed、英文结束语。seed 原文只出现一次，不加 ASCII 引号、代码围栏或 XML 标签。
 > 2. **框外只留真实上下文**：full 模式的上一轮 reasoning、当前 turn 的 continue 都在框外；contentFill 的 `continue` 与本 turn 自己的 reasoning 也在框外。
@@ -11,6 +11,14 @@
 > ```text
 > todo → 上下文占用 → 【标注 + raw seed + 结束语】 → 上一步 reasoning → continue
 > ```
+>
+> 工具步与 contentFill 的顺序为：
+>
+> ```text
+> 自身 reasoning → anchor → todo/上下文占用 → 【标注 + raw seed + 结束语】 → continue
+> ```
+>
+> 工具步的 seed 也走同一对全角框，不再裸拼在 `reasoning_content` 末尾；空 content 的工具步回合 content 与 reasoning 承载同一份文本，seed 与开框各只出现一次，已有可见正文默认保留。`seedOrientation: off` 仍保持旧裸 seed 行为。
 >
 > 真实 task 紧贴 seed。todo 源为“宿主当前投影优先 + 历史最近 todo_write 兜底”；首轮缺 todo/usage/previous 时仍省略、不编造。`seedOrientation` 仍为 `off | example | full`，发布 bundle 默认 `full`；设 `off` 可回到 4.3.2 行为。
 >
@@ -26,9 +34,9 @@
 
 > 下文 3.0.0 说明仍适用于 seed 注入底座；3.2.0 实验配置与 A/B/C/D 说明保留作历史对照。
 
-> **适用于 DeepSeek V4.1 Flash（DSH 插件 4.4.5）。**
+> **适用于 DeepSeek V4.1 Flash（DSH 插件 4.4.6）。**
 >
-> 稳定的 We Need 思维链，极大提升 DeepSeek V4.1 Flash 的能力；仿 Kimi K3.1 Pro 的决策型 seed 把任务复述、约束、候选 A/B、风险检查、选定与收尾带到当前 task 紧前，减少无效思维，提升计划与执行质量。已核实支持 **标准模式**、**goal 模式**、**Team Agent 会话**、**Response API**（完整 live 验证待补）；其他模式未验证。Team 外发语态规则：`Need / Should / Could / Can / Must / May` + `We need / We should / We can / Let's` 自然分布。默认保留 tool-call assistant 的 content；模型匹配默认要求 `DeepSeek` 与 `Flash` 两个词（大小写不敏感）；seed 按 `seed.txt` 实际内容注入。下文旧版 `728/728`、`taskPolicy`、`registerGate`、`mirrorToolSteps` 等只作历史说明，不再代表 4.4.5 默认行为。
+> 稳定的 We Need 思维链，极大提升 DeepSeek V4.1 Flash 的能力；仿 Kimi K3.1 Pro 的决策型 seed 把任务复述、约束、候选 A/B、风险检查、选定与收尾带到当前 task 紧前，减少无效思维，提升计划与执行质量。已核实支持 **标准模式**、**goal 模式**、**Team Agent 会话**、**Response API**（完整 live 验证待补）；其他模式未验证。Team 外发语态规则：`Need / Should / Could / Can / Must / May` + `We need / We should / We can / Let's` 自然分布。默认保留 tool-call assistant 的 content；模型匹配默认要求 `DeepSeek` 与 `Flash` 两个词（大小写不敏感）；seed 按 `seed.txt` 实际内容注入。下文旧版 `728/728`、`taskPolicy`、`registerGate`、`mirrorToolSteps` 等只作历史说明，不再代表 4.4.6 默认行为。
 
 DeepSeek Harness（DSH）Host 插件：不改 tools、不改采样参数，只在每次模型生成前，把 **计划与上一轮思考结果** 放到离模型最近的位置；让 DeepSeek V4.1 Flash 的思维链一路顺承，稳定保持 `We need / Let's / We / Should`。
 
