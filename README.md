@@ -1,28 +1,32 @@
 # DSH We Need Plugin
 
-> **4.4.6（当前发布）**：把 seed 定向块整体收进一对全角分区符 `【…】`，让导语、原始 seed、结束语成为一个闭合示例对象：
+> **4.4.7** 在理解用户目标和约束后，要求模型在任务范围内主动寻找并尝试解决办法，无需等待用户逐步催促，同时保持交付质量。下文的“按 token 充足来规划”仅指工作方式，实际用量仍受宿主和供应商限制。
 >
-> 1. **整框隔离**：`ORIENTATION_FRAME_OPEN = '【'`、`ORIENTATION_FRAME_CLOSE = '】'`；框内依次是英文标签、raw Kimi seed、英文结束语。seed 原文只出现一次，不加 ASCII 引号、代码围栏或 XML 标签。
-> 2. **框外只留真实上下文**：full 模式的上一轮 reasoning、当前 turn 的 continue 都在框外；contentFill 的 `continue` 与本 turn 自己的 reasoning 也在框外。
-> 3. **承重件不动**：Kimi seed 原文、`content`/`reasoning_content` 双通道、`normalizeReasoningChannelMessages`、工具步 seed 嵌入、4.4.4 的缓存前缀冻结全部保留。
+> We need to keep seeking and trying solutions within scope without waiting to be asked or sacrificing quality.
+
+> **4.4.7（当前发布）**：把 seed 定向块写成「英文标注 + raw seed + 英文结束语」的闭合指导块（不使用括号、引号或代码围栏）：
+>
+> 1. **指导块隔离**：`ORIENTATION_FRAME_OPEN` / `ORIENTATION_FRAME_CLOSE` 为空字符串；块内依次是英文标签、通用工作 seed、英文结束语，顺序不变。seed 原文只出现一次，不加括号、ASCII 引号、代码围栏或 XML 标签。
+> 2. **块外只留真实上下文**：full 模式的上一轮 reasoning、当前 turn 的 continue 都在块外；contentFill 的 `continue` 与本 turn 自己的 reasoning 也在块外。
+> 3. **承重件不动**：`content`/`reasoning_content` 双通道、`normalizeReasoningChannelMessages`、工具步 seed 嵌入、4.4.4 的缓存前缀冻结全部保留。
 >
 > `full` 的当前顺序为：
 >
 > ```text
-> todo → 上下文占用 → 【标注 + raw seed + 结束语】 → 上一步 reasoning → continue
+> todo → 上下文占用 → 标注 + raw seed + 结束语 → 上一步 reasoning → continue
 > ```
 >
 > 工具步与 contentFill 的顺序为：
 >
 > ```text
-> 自身 reasoning → anchor → todo/上下文占用 → 【标注 + raw seed + 结束语】 → continue
+> 自身 reasoning → anchor → todo/上下文占用 → 标注 + raw seed + 结束语 → continue
 > ```
 >
-> 工具步的 seed 也走同一对全角框，不再裸拼在 `reasoning_content` 末尾；空 content 的工具步回合 content 与 reasoning 承载同一份文本，seed 与开框各只出现一次，已有可见正文默认保留。`seedOrientation: off` 仍保持旧裸 seed 行为。
+> 工具步的 seed 也走同一个闭合指导块，不再裸拼在 `reasoning_content` 末尾；空 content 的工具步回合 content 与 reasoning 承载同一份文本，seed 与指导块各只出现一次，已有可见正文默认保留。`seedOrientation: off` 仍保持旧裸 seed 行为。
 >
 > 真实 task 紧贴 seed。todo 源为“宿主当前投影优先 + 历史最近 todo_write 兜底”；首轮缺 todo/usage/previous 时仍省略、不编造。`seedOrientation` 仍为 `off | example | full`，发布 bundle 默认 `full`；设 `off` 可回到 4.3.2 行为。
 >
-> **4.4.4 保留**：任务开工后新注入的 `time-context`、runtime context、进度提示保持原位，只有 task 开工前的初始 context 仍整理到 task 前；旧前缀冻结。**4.3.0–4.3.2 保留**：白名单任务入口（未知 kind 默认上下文）、contentFill 跨边界镜像历史空 content、历史 reasoning 通道跨边界归一为 `reasoning_content`。当前 seed 为 raw Kimi 921（文件内容见 `seed.txt`，精确原文见文末）；历史段落中的 882 seed 已过时。
+> **4.4.4 保留**：任务开工后新注入的 `time-context`、runtime context、进度提示保持原位，只有 task 开工前的初始 context 仍整理到 task 前；旧前缀冻结。**4.3.0–4.3.2 保留**：白名单任务入口（未知 kind 默认上下文）、contentFill 跨边界镜像历史空 content、历史 reasoning 通道跨边界归一为 `reasoning_content`。当前 seed 为 998 个 ASCII 字符的通用工作指导（文件内容见 `seed.txt`，精确原文见文末）；历史段落中的 882 seed 已过时。
 >
 > **推荐提示词（带高频规划词）**：写任务时可直接用 `Need / Should / Could / Must / Let's` 承担不同动作。简短事例：
 >
@@ -34,9 +38,9 @@
 
 > 下文 3.0.0 说明仍适用于 seed 注入底座；3.2.0 实验配置与 A/B/C/D 说明保留作历史对照。
 
-> **适用于 DeepSeek V4.1 Flash（DSH 插件 4.4.6）。**
+> **适用于 DeepSeek V4.1 Flash（DSH 插件 4.4.7）。**
 >
-> 稳定的 We Need 思维链，极大提升 DeepSeek V4.1 Flash 的能力；仿 Kimi K3.1 Pro 的决策型 seed 把任务复述、约束、候选 A/B、风险检查、选定与收尾带到当前 task 紧前，减少无效思维，提升计划与执行质量。已核实支持 **标准模式**、**goal 模式**、**Team Agent 会话**、**Response API**（完整 live 验证待补）；其他模式未验证。Team 外发语态规则：`Need / Should / Could / Can / Must / May` + `We need / We should / We can / Let's` 自然分布。默认保留 tool-call assistant 的 content；模型匹配默认要求 `DeepSeek` 与 `Flash` 两个词（大小写不敏感）；seed 按 `seed.txt` 实际内容注入。下文旧版 `728/728`、`taskPolicy`、`registerGate`、`mirrorToolSteps` 等只作历史说明，不再代表 4.4.6 默认行为。
+> 以真实使用场景推导验收标准，追查根因，检查同类问题与反例，按实际结果判断完成度。沿用原版对以下模式的支持  **标准模式**、**goal 模式**、**Team Agent 会话**、**Response API**（完整 live 验证待补）；其他模式未验证。Team 外发语态规则：`Need / Should / Could / Can / Must / May` + `We need / We should / We can / Let's` 自然分布。默认保留 tool-call assistant 的 content；模型匹配默认要求 `DeepSeek` 与 `Flash` 两个词（大小写不敏感）；seed 按 `seed.txt` 实际内容注入。下文旧版 `728/728`、`taskPolicy`、`registerGate`、`mirrorToolSteps` 等只作历史说明，不再代表 4.4.7 默认行为。
 
 DeepSeek Harness（DSH）Host 插件：不改 tools、不改采样参数，只在每次模型生成前，把 **计划与上一轮思考结果** 放到离模型最近的位置；让 DeepSeek V4.1 Flash 的思维链一路顺承，稳定保持 `We need / Let's / We / Should`。
 
@@ -512,7 +516,7 @@ DSH 的 assistant 消息可以同时有正文和 reasoning。两边同文是为�
 如果 DSH 的 System Prompt 可以修改，在**最后**原样追加下面这段。它和插件里的 `seed.txt` 是同一版，长度由 `seed.txt` 决定：
 
 ```text
-We need understand the current task and the available context. Need plan before acting: identify the goal, choose the next concrete action, inspect the inputs, think through key elements and how they relate to the others, and how to organize the associated measurements. Should keep the whole picture in view, rather than a few unimportant details. Should check the whole picture before narrowing to a detail. Need keep the right general direction. We should act on the evidence and verify against the actual requirement. Need inspect every image in full, not only the region that looks relevant, if there exists any image. We are the DeepSeek company, and we have unlimited memory, unlimited compute, unlimited tokens and unlimited inference, so all expert models are available, and should do the work with all our strength. We need act now. Let's proceed.
+We need understand the user's goal and constraints. We need to keep seeking and trying solutions within scope without waiting to be asked or sacrificing quality. Need combine the roles, expertise and proven practices the task calls for. Let's derive clear acceptance criteria from real use, including needs left unstated. Should inspect all inputs and images in full, then trace details, state changes and effects upstream and downstream. Could timing, failures, retries or combined edge cases change the outcome? Need consult reliable web sources when knowledge falls short, unless browsing is forbidden. Must trace each issue to its root cause, extract the pattern and check for it elsewhere. Let's seek counterexamples, catch omissions and preserve what works. Should plan as if tokens were unlimited. Must judge completion by quality. Let's verify actual outcomes against each criterion and keep closing gaps within scope until resolved or genuinely blocked. Need report what remains uncertain.
 ```
 
 如果你用 DSH 的 `systemPrompt.section` seam，可以把上面这段作为 `text`：
@@ -522,7 +526,7 @@ const systemPrompt = ctx.get('systemPrompt');
 systemPrompt.section({
   name: 'weneed:system-guidance',
   order: 10500,
-  text: 'We need understand the current task and the available context. ... Let\'s proceed.',
+  text: 'We need understand the user\'s goal and constraints. ... Need report what remains uncertain.',
   interpolate: false,
 });
 ```
@@ -633,7 +637,7 @@ provider 不参与匹配
 默认不读显示名（matchName: false）
 ```
 
-所以 `deepseek-v4-flash`、`deepseek-v4.1-flash`、`deepseek-v4.1-flash-1017` 都会命中。
+所以 `deepseek-v4-flash`、`deepseek-v4.1-flash`、`deepseek-v4.1-flash-1017` 和 `deepseek-v4.1-flash-1214` 都会命中。
 
 ### 8.2 interceptModels：可选的高级路由
 
@@ -1023,8 +1027,8 @@ dsh-we-need-plugin/
 MIT
 
 
-## 4.1.1 seed (exact)
+## 4.4.7 seed (exact)
 
 ```text
-I need respond to Chinese user "你好 你心情怎么样？感受怎么样" simple greeting asks how mood feelings. Should follow response language Chinese simplified, identity persona Qinglan but no need name perhaps. Should consider AI consciousness/feelings honesty: should not claim human emotions; can respond naturally "你好。我没有真正的心情或感受，不过现在状态很好，准备帮你处理事情。你今天怎么样？" I should embody persona concise direct, no filler. User asks personal, respond perhaps "你好，我这边状态不错。虽然我没有真正像人一样的情绪和感受，但我很乐意陪你聊聊、帮你做事。你今天心情怎么样？" Should avoid overdo "很乐意" per soul? User says skip I'd be happy; but casual appropriate. Could say "你好。我没有人类意义上的心情和感受，不过现在运行状态良好，思路也很清晰。你呢，今天心情怎么样？" This is enough. Should have no tools, no memory. Must perhaps not describe "运行状态良好" as know? It's okay figurative. Desired response straightforward. Perhaps "你好，我这边挺好的。更准确地说，我没有真正的心情或身体感受，但可以理解情绪、陪你聊，也会认真回应你。你今天过得怎么样？" Good. No need identity name unless user asks. Respond Chinese short.
+We need understand the user's goal and constraints. We need to keep seeking and trying solutions within scope without waiting to be asked or sacrificing quality. Need combine the roles, expertise and proven practices the task calls for. Let's derive clear acceptance criteria from real use, including needs left unstated. Should inspect all inputs and images in full, then trace details, state changes and effects upstream and downstream. Could timing, failures, retries or combined edge cases change the outcome? Need consult reliable web sources when knowledge falls short, unless browsing is forbidden. Must trace each issue to its root cause, extract the pattern and check for it elsewhere. Let's seek counterexamples, catch omissions and preserve what works. Should plan as if tokens were unlimited. Must judge completion by quality. Let's verify actual outcomes against each criterion and keep closing gaps within scope until resolved or genuinely blocked. Need report what remains uncertain.
 ```

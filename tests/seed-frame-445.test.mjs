@@ -19,14 +19,11 @@ const seedOf = (msgs) => msgs.find((m) => m?.role === 'assistant' && String(m.id
 const flags = (mode, usage) => ({ orientation: { mode, usage } });
 const count = (text, part) => text.split(part).length - 1;
 function assertOneFrame(text) {
-  assert.equal(count(text, ORIENTATION_FRAME_OPEN), 1, 'exactly one frame opener');
-  assert.equal(count(text, ORIENTATION_FRAME_CLOSE), 1, 'exactly one frame closer');
-  const open = text.indexOf(ORIENTATION_FRAME_OPEN);
+  assert.equal(text.includes('【') || text.includes('】'), false, 'no bracket frame remains');
   const label = text.indexOf(ORIENTATION_LABEL);
   const seed = text.indexOf(SEED);
   const end = text.indexOf(ORIENTATION_END);
-  const close = text.indexOf(ORIENTATION_FRAME_CLOSE);
-  assert.ok(open >= 0 && label > open && seed > label && end > seed && close > end, 'frame encloses lead-in, raw seed, close note in order');
+  assert.ok(label >= 0 && seed > label && end > seed, 'label, raw seed, close note stay in order');
   assert.equal(text.indexOf(SEED, seed + 1), -1, 'raw seed appears exactly once');
   assert.equal(text.includes(`"${SEED}"`), false, 'no ASCII quotation around the seed');
   assert.equal(text.includes('```'), false, 'no code fence');
@@ -39,9 +36,9 @@ function assertOneFrame(text) {
   const out = injectSeed([user('Need do work.')], OPTIONS, MODEL, undefined, false, 'we-need', false, flags('example'));
   const seed = seedOf(out.messages);
   const text = textOf(seed);
-  assert.ok(text.startsWith(ORIENTATION_FRAME_OPEN), 'frame is the first byte');
+  assert.ok(text.startsWith(ORIENTATION_LABEL), 'label is the first byte');
   assertOneFrame(text);
-  assert.ok(text.indexOf(ORIENTATION_CONTINUE) > text.indexOf(ORIENTATION_FRAME_CLOSE), 'continue stays outside the frame');
+  assert.ok(text.indexOf(ORIENTATION_CONTINUE) > text.indexOf(ORIENTATION_END), 'continue stays outside the block');
   assert.equal(reasoningTextOf(seed).trim(), text, 'reasoning channel carries the same framed block');
 }
 
@@ -54,7 +51,7 @@ function assertOneFrame(text) {
   ];
   const text = textOf(seedOf(injectSeed(msgs, OPTIONS, MODEL, undefined, false, 'we-need', false, flags('full')).messages));
   assertOneFrame(text);
-  assert.ok(text.indexOf(ORIENTATION_PREVIOUS_HEAD) > text.indexOf(ORIENTATION_FRAME_CLOSE), 'previous thinking must be outside the frame');
+  assert.ok(text.indexOf(ORIENTATION_PREVIOUS_HEAD) > text.indexOf(ORIENTATION_END), 'previous thinking must be outside the block');
   assert.ok(text.indexOf(ORIENTATION_CONTINUE) > text.indexOf(ORIENTATION_PREVIOUS_HEAD), 'continue follows the real previous thinking');
 }
 
@@ -69,8 +66,8 @@ function assertOneFrame(text) {
   const out = fillAssistantContent(msgs, 'seed-continue-reasoning', 0, { mode: 'full', placement: 'assistant', scope: 'task' });
   const text = textOf(out[1]);
   assertOneFrame(text);
-  assert.ok(text.indexOf('Need inspect the file.') < text.indexOf(ORIENTATION_FRAME_OPEN), 'the turn own reasoning leads');
-  assert.ok(text.indexOf(ORIENTATION_CONTINUE) > text.indexOf(ORIENTATION_FRAME_CLOSE), 'continue is outside the frame');
+  assert.ok(text.indexOf('Need inspect the file.') < text.indexOf(ORIENTATION_LABEL), 'the turn own reasoning leads');
+  assert.ok(text.indexOf(ORIENTATION_CONTINUE) > text.indexOf(ORIENTATION_END), 'continue is outside the block');
   assert.ok(text.indexOf(ORIENTATION_CONTINUE) > text.indexOf('Need inspect the file.'), 'continue comes after the real reasoning');
   assert.equal(reasoningTextOf(out[1]).trim(), 'Need inspect the file.', 'reasoning channel remains the turn own reasoning');
 }

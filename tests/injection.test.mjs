@@ -53,6 +53,18 @@ assert.equal(normal.messages[2].role, 'assistant');
 assert.equal(normal.messages[3].role, 'user');
 assert.deepEqual(seedLength(normal.messages[2]), { content: SEED.length, reasoning: SEED.length });
 
+const flash1214 = injectSeed(
+  [system('system prompt'), user('task')],
+  { ...OPTIONS, model: 'deepseek-v4.1-flash-1214' },
+  { name: 'DeepSeek-V4.1-Flash-1214' },
+);
+assert.equal(flash1214.injected, true);
+assert.ok(SEED.includes('without waiting to be asked or sacrificing quality.'));
+for (const type of ['text', 'reasoning']) {
+  const blocks = flash1214.messages[1].content.filter((block) => block.type === type);
+  assert.deepEqual(blocks.map((block) => block.text), [SEED]);
+}
+
 const compactionRequest = injectSeed(
   [system('You are acting as a compaction engine. Output only the checkpoint text.')],
   OPTIONS,

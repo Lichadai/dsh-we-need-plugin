@@ -176,9 +176,9 @@ const toolResult = (id, t) => ({ role: 'tool', toolCallId: id, content: t });
   assert.equal(textOf(out[1]), '', 'prior-task history must stay empty (byte-stable prefix)');
   const current = textOf(out[4]);
   assert.ok(current.startsWith('Need current latest.'), 'current latest keeps its own reasoning first');
-  assert.ok(current.indexOf(`${ORIENTATION_FRAME_OPEN}${ORIENTATION_LABEL}\n${SEED}`) > current.indexOf('Need current latest.'), 'frame+label+seed follow the real reasoning');
+  assert.ok(current.indexOf(`${ORIENTATION_LABEL}\n${SEED}`) > current.indexOf('Need current latest.'), 'label+seed follow the real reasoning');
   assert.ok(current.includes(ORIENTATION_END), 'current latest carries the example end boundary');
-  assert.ok(current.indexOf(ORIENTATION_FRAME_CLOSE) > current.indexOf(ORIENTATION_END), 'current latest closes the example frame');
+  assert.equal(current.includes('【') || current.includes('】'), false, 'no bracket frame');
   assert.ok(current.includes('Need current latest.'), 'current latest keeps its own reasoning');
 }
 

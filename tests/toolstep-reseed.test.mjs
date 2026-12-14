@@ -100,7 +100,7 @@ const inputWithReasoning = [
     todos: [{ content: 'Need read a.txt', status: 'in_progress' }],
   };
   const seedBlock = toolStepOrientationSeed(r.messages, 'full', orientation.usage, orientation.todos);
-  assert.ok(seedBlock.includes(ORIENTATION_FRAME_OPEN) && seedBlock.includes(SEED) && seedBlock.includes(ORIENTATION_END), 'tool-step seed is a closed framed example');
+  assert.ok(seedBlock.includes(ORIENTATION_LABEL) && seedBlock.includes(SEED) && seedBlock.includes(ORIENTATION_END), 'tool-step seed is a closed labeled example');
   assert.equal(seedBlock.includes(ORIENTATION_CONTINUE), false, 'the append step owns the trailing continue line');
   const withReasoning = appendToolStepReasoning(r.messages, 'anchor-seed', TOOL_STEP_ANCHOR, seedBlock, 0, { orientation: 'full' });
   const out = fillAssistantContent(withReasoning, 'seed-continue-reasoning', 0, orientation);
@@ -119,14 +119,11 @@ const inputWithReasoning = [
   assert.ok(content.includes(ORIENTATION_LABEL), 'orientation label moved into existing content');
   assert.ok(content.includes(SEED), 'seed moved into existing content');
   assert.equal(content.split(SEED).length - 1, 1, 'seed appears exactly once');
-  assert.equal(content.split(ORIENTATION_FRAME_OPEN).length - 1, 1, 'exactly one frame opener');
-  assert.equal(content.split(ORIENTATION_FRAME_CLOSE).length - 1, 1, 'exactly one frame closer');
-  assert.ok(content.indexOf(ORIENTATION_FRAME_OPEN) > content.indexOf(ORIENTATION_TASKS_HEAD), 'frame follows current state');
-  assert.ok(content.indexOf(ORIENTATION_LABEL) > content.indexOf(ORIENTATION_FRAME_OPEN), 'label is inside the frame');
+  assert.equal(content.includes('【') || content.includes('】'), false, 'no bracket frame remains');
+  assert.ok(content.indexOf(ORIENTATION_LABEL) > content.indexOf(ORIENTATION_TASKS_HEAD), 'labeled example follows current state');
   assert.ok(content.indexOf(SEED) > content.indexOf(ORIENTATION_LABEL), 'seed follows the label');
   assert.ok(content.indexOf(ORIENTATION_END) > content.indexOf(SEED), 'end note follows the seed');
-  assert.ok(content.indexOf(ORIENTATION_FRAME_CLOSE) > content.indexOf(ORIENTATION_END), 'frame closes after the end note');
-  assert.ok(content.indexOf(ORIENTATION_CONTINUE) > content.indexOf(ORIENTATION_FRAME_CLOSE), 'continue stays outside and after the frame');
+  assert.ok(content.indexOf(ORIENTATION_CONTINUE) > content.indexOf(ORIENTATION_END), 'continue stays after the closed block');
   assert.ok(content.endsWith(ORIENTATION_CONTINUE), 'continue is the last instruction');
   assert.equal(content.includes(ORIENTATION_PREVIOUS_HEAD), false, 'embedded block does not duplicate previous reasoning');
   assert.equal(out[assistantIdx].content.some((b) => b.type === 'tool-call'), true, 'tool_calls kept on the same assistant');

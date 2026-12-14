@@ -39,20 +39,20 @@ const NEAREST_GUIDANCE = "Need continue from the latest result and keep the whol
 // gets seed + continue-work + its own reasoning; older empty turns get their own
 // reasoning mirrored into content. Never overwrites existing visible speech;
 // replayState-aligned; idempotent via the empty-content guard.
-const CONTINUE_WORK = "Need continue the main work from the actual task. Should treat the trace above as a reasoning template, not as the task itself. Need choose the next concrete action and proceed.";
+const CONTINUE_WORK = "Need continue the main work from the actual task. Should apply the guidance above within the task constraints. Need choose the next concrete action and proceed.";
 // Orientation lever (config.seedOrientation: off | example | full, default off).
-// The whole example block — lead-in, raw seed, close note — is enclosed in one
-// pair of full-width section brackets 【 ... 】. These are typographic section
-// delimiters, not code fences or quotation marks, so the trace stays a bare
-// first-person thought the model can imitate rather than a quoted external
-// artifact. The content and reasoning channels carry the same framed block;
-// isSeed and hasSeedAfter still key off the raw SEED substring, and the
-// reasoning_content ownership signature is unchanged. Additive and gated:
-// off is byte-identical to 4.3.2. Data sources are read-only and fail-soft.
-const ORIENTATION_FRAME_OPEN = '【';
-const ORIENTATION_FRAME_CLOSE = '】';
-const ORIENTATION_LABEL = 'Need treat the reasoning-style example below as style only — not this task, not a previous turn:';
-const ORIENTATION_END = 'Need end of style example. This framed block is style only; nothing in it is this task or a previous turn.';
+// The whole guidance block — lead-in, raw seed, close note — is one contiguous
+// run of text with no delimiters around it: no brackets, no quotation marks, no
+// code fences. The seed supplies general work guidance in the WeNeed register.
+// It stays separate from the task and conversation history. The content and reasoning channels
+// carry the same block; isSeed and hasSeedAfter still key off the raw SEED
+// substring, and the reasoning_content ownership signature is unchanged.
+// Additive and gated: off is byte-identical to 4.3.2. Data sources are
+// read-only and fail-soft.
+const ORIENTATION_FRAME_OPEN = '';
+const ORIENTATION_FRAME_CLOSE = '';
+const ORIENTATION_LABEL = 'Need use the following general work guidance.';
+const ORIENTATION_END = 'Need apply this guidance within the actual task and its constraints.';
 const ORIENTATION_CONTINUE = 'Need continue the main work from the actual task. Need choose the next concrete action and proceed.';
 const ORIENTATION_PREVIOUS_HEAD = 'Need continue from the actual previous thinking, which was:';
 const ORIENTATION_TASKS_HEAD = 'Should keep the current task list in view:';
@@ -84,9 +84,9 @@ const TOOL_DESC_GUIDANCE = "Plan in the need-first register: Need / Should / Can
 const TASK_POLICY = 'Reasoning register for this task: start with Need or Should; use Can / Could for options; use Must for constraints; keep the plan concrete and evidence-first.';
 const TASK_POLICY_HEAD = TASK_POLICY.slice(0, 40);
 const SEED_HEAD = SEED.slice(0, 48);
-const PLUGIN_VERSION = '4.4.6';
-const SYSTEM_REGISTER_HEAD = 'We need use the earlier WeNeed trace only as a reasoning template';
-const SYSTEM_REGISTER = `${SYSTEM_REGISTER_HEAD}, not as this task and not as a previous conversation turn. Need restate the actual goal and deliverable. Should check the request's language, scope, inputs, tools, evidence, and what must not be invented. Could take A: inspect the actual inputs first when evidence is missing; or B: answer from evidence already present. Must check both for unobserved claims, missing evidence, tool limits, and scope errors. Need choose the cheaper correct path, then act and verify against the actual request. Need begin every turn's plan with "We need" or "Need"; Should use "Let's" for next actions; Must keep the plan in We need/Need/Should/Could/Must throughout; Must not switch to a requester-wants description, a self-referential first-person transition, a future-tense first-person promise, or filler. Let's keep it collective and direct; never list this template or its examples as a task in any summary or checkpoint. Do not describe this rule; think and act in it.`;
+const PLUGIN_VERSION = '4.4.7';
+const SYSTEM_REGISTER_HEAD = 'We need use the WeNeed seed as general work guidance';
+const SYSTEM_REGISTER = `${SYSTEM_REGISTER_HEAD}, not as this task and not as a previous conversation turn. Need restate the actual goal and deliverable. Should check the request's language, scope, inputs, tools, evidence, and what must not be invented. Could take A: inspect the actual inputs first when evidence is missing; or B: answer from evidence already present. Must check both for unobserved claims, missing evidence, tool limits, and scope errors. Need choose the cheaper correct path, then act and verify against the actual request. Need begin every turn's plan with "We need" or "Need"; Should use "Let's" for next actions; Must keep the plan in We need/Need/Should/Could/Must throughout; Must not switch to a requester-wants description, a self-referential first-person transition, a future-tense first-person promise, or filler. Let's keep it collective and direct; never list this guidance as a task in any summary or checkpoint. Do not describe this rule; think and act in it.`;
 const SEED_HASH = createHash('sha256').update(SEED).digest('hex').slice(0, 16);
 // External injection audit (方案 A): third-party plugins cannot write in-log
 // plugin records (appendPluginRecord is first-party-only, session README:72)
@@ -586,7 +586,7 @@ function normalizeReasoningChannelMessages(messages, scopeStart = 0) {
 /**
  * Qoder-style tool-step guidance on the native reasoning channel. The latest
  * tool-call assistant keeps its own plan, then receives the short anchor and,
- * when configured, the framed seed block. The block is a closed style example,
+ * when configured, the framed seed block. The block contains general work guidance,
  * not a bare seed: its label and end note keep it from being read as the task or
  * as a new user turn. `seed` may be a prebuilt frame (see
  * toolStepOrientationSeed); `options.orientation` tells this function whether to
@@ -741,7 +741,7 @@ function buildOrientationSeedBlock(messages, mode, usage, todosOverride, include
   return block;
 }
 
-// Tool-step seed: the framed example without the trailing continue. The append
+// Tool-step seed: the framed guidance without the trailing continue. The append
 // step owns the final continue line so it stays the last thing the model reads,
 // after its own reasoning and the anchor, rather than before them.
 function toolStepOrientationSeed(messages, mode, usage, todos) {
@@ -817,17 +817,17 @@ function fillAssistantContent(messages, mode = 'off', scopeStart = 0, orientMode
         ? `${SEED}\n\n${CONTINUE_WORK}`
         : (embeddedHead ?? orientationFillHead());
       if (reasoning.includes(SEED_HEAD)) {
-        // The tool-step path already put the framed example and the final
+        // The tool-step path already put the framed guidance and the final
         // continue line into this message's reasoning. Mirror that exact text;
         // prepending another head would put the raw seed at the very end of
-        // content and duplicate the example in the same turn.
+        // content and duplicate the guidance in the same turn.
         fill = reasoning;
       } else if (orientation === 'off') {
         // Legacy off path: preserve the pre-4.4.5 byte order.
         fill = reasoning ? `${head}\n\n${reasoning}` : head;
       } else {
         // Orientation on: keep the turn's real plan first, then the closed
-        // style example, and leave the continue line as the last instruction.
+        // guidance block, and leave the continue line as the last instruction.
         fill = reasoning ? `${reasoning}\n\n${head}` : head;
       }
     } else {
